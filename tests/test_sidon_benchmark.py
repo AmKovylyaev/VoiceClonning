@@ -15,6 +15,13 @@ def load_helpers():
         if cell['cell_type'] != 'code':
             continue
         for node in ast.parse(''.join(cell['source'])).body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'WORKER' for t in node.targets):
+                import time
+
+                batch_helpers = [item for item in ast.parse(ast.literal_eval(node.value)).body
+                                 if isinstance(item, ast.FunctionDef) and item.name == 'generate_in_batches']
+                scope['time'] = time
+                exec(compile(ast.Module(body=batch_helpers, type_ignores=[]), 'tts-worker', 'exec'), scope)
             if isinstance(node, ast.Assign) and any(isinstance(t,ast.Name) and t.id in {'BENCHMARK_CORE_SOURCE','BENCHMARK_RUNNER_SOURCE'} for t in node.targets):
                 exec(compile(ast.literal_eval(node.value),'notebook-benchmark-core','exec'),scope)
     return scope
@@ -110,6 +117,7 @@ for j in json.loads(Path(jobs_file).read_text()):
     models={'qwen':{'name':'Qwen3-TTS-12Hz-0.6B-Base','repo':'Qwen/model'},'cosy2':{'name':'CosyVoice2-0.5B','repo':'FunAudioLLM/model'}}
     result=h['run_tts_comparison'](models,{k:sys.executable for k in models},{k:'/weights' for k in models},jobs,tmp_path,worker,'run',3.,100.,True,poll_interval=.02)
     assert len(result['results'])==8
+    assert [r['model'] for r in result['results']]==['qwen']*2+['qwen+Sidon']*2+['cosy2']*2+['cosy2+Sidon']*2
     assert {r['model'] for r in result['results']}=={'qwen','qwen+Sidon','cosy2','cosy2+Sidon'}
     for r in result['results']:
         assert r['reference']==('clean' if r['model'].endswith('+Sidon') else 'raw')
@@ -166,3 +174,28 @@ def test_disjoint_ids_in_two_measured_modes_do_not_produce_paired_averages():
         assert row['paired_n']==0
         assert row['wer'] is None and row['ecapa'] is None
         assert row['wavlm'] is None
+
+
+def test_cuda_batch_retry_preserves_order_and_keeps_reduced_size():
+    scope = load_helpers()
+    assert 'generate_in_batches' in scope, 'The worker has no batch generator'
+    calls = []
+    recoveries = []
+
+    class GpuOutOfMemory(RuntimeError):
+        pass
+
+    def generate_batch(jobs):
+        calls.append(tuple(jobs))
+        if len(jobs) > 2:
+            raise GpuOutOfMemory
+        return [f'audio-{job}' for job in jobs], 24000
+
+    completed = list(scope['generate_in_batches'](
+        list(range(5)), 4, generate_batch, GpuOutOfMemory,
+        lambda old, new: recoveries.append((old, new)),
+    ))
+    assert calls == [(0, 1, 2, 3), (0, 1), (2, 3), (4,)]
+    assert recoveries == [(4, 2)]
+    assert [clip for _, clips, _, _ in completed for clip in clips] == [f'audio-{i}' for i in range(5)]
+    assert [rate for _, _, rate, _ in completed] == [24000] * 3
