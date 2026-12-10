@@ -7,6 +7,8 @@ academic year.
 
 [Русская версия](README_RU.md)
 
+[Notebook and dubbing CLI quickstart (Russian)](notebooks/README.md)
+
 ## Project Idea
 
 The goal is to build an application that receives a video in the source
