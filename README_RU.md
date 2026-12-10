@@ -180,6 +180,55 @@ Voice cloning и синтез перевода
 секции 1. Настройка среды, работа с кэшем и ограничения моделей описаны внутри
 ноутбука. FLORES-200 используется только для анализа и оценки.
 
+### Перевод одной реплики из терминала
+
+`dub_line.py` распознаёт английскую реплику через Whisper Base, переводит её
+на русский через OPUS-MT и синтезирует речь с голосовым референсом. Нужны
+Python 3.11 или 3.12 и `ffmpeg` в `PATH`. Модель по умолчанию — k2-fsa OmniVoice:
+
+```bash
+python -m venv .venv-dub
+source .venv-dub/bin/activate
+python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchaudio==2.8.0
+python -m pip install omnivoice==0.2.1 transformers==5.8.0 speechbrain==1.1.2 sentencepiece sacremoses soundfile
+python dub_line.py episode.wav --start 00:01:42.300 --end 00:01:48.100 \
+  --device auto --sidon off --output result
+```
+
+Для NVIDIA GPU в первой команде установки PyTorch используйте совместимый
+CUDA wheel, например индекс `https://download.pytorch.org/whl/cu128` при
+подходящем драйвере. `--device auto` использует CUDA при её наличии и CPU в
+остальных случаях. `--device cpu` и `--device cuda` задают устройство явно.
+Первый запуск скачивает веса в кэш Hugging Face и на CPU может занять несколько минут.
+
+Готовый фрагмент длиной до 30 секунд можно передать без таймкодов.
+`--reference voice.wav` задаёт отдельный англоязычный образец того же голоса,
+а `--reference-transcript` позволяет передать его текст. `--sidon on` включает
+очистку референса на выбранном устройстве. В файле `dubbed.wav` будет русская
+озвучка, в `result.json` — тексты, метрики, модель, режим и время. WER/CER
+сравнивают распознанную синтезированную речь с русским текстом, поданным в TTS.
+ECAPA сравнивает оригинальную и озвученную реплики. `--wavlm` или
+`--metric wavlm` включает второй, более тяжёлый оценщик голоса.
+
+Для выбора по ноутбуку добавьте `--benchmark benchmark-summary.json --model auto
+--metric wer`. Можно выбрать `cer`, `ecapa`, `wavlm`, `rtf` или `time_mean`.
+Учитываются только строки с полным покрытием запрошенной метрики и с установленным
+русскоязычным адаптером. При `--sidon auto` используется режим выбранной строки.
+Рейтинг из ноутбука основан на английских тестах и служит ориентиром для русской озвучки.
+
+Адаптеры `omni`, `qwen`, `moss`, `vox`, `cosy3` можно держать в разных окружениях.
+Например, `--tts-env omni=/путь/к/omni-env/bin/python` подключает окружение с
+`omnivoice==0.2.1` и Transformers 5. Для `moss` используйте PyTorch/TorchAudio
+2.9.1 и Transformers 5.0.0, для `vox` — `voxcpm==2.0.3`, для `cosy3` — репозиторий
+CosyVoice и зависимости его окружения из ноутбука. Интерпретатор TTS должен иметь
+`soundfile` и сборку PyTorch для выбранного устройства. Qwen остаётся в своём
+окружении с Transformers 4.57.3. Флаг `--tts-env` можно повторить для каждой модели.
+
+[Короткий бенчмарк OmniVoice EN→RU](notebooks/omnivoice-ru-benchmark.ipynb)
+переводит английские тексты из test Bazinga, клонирует голос с train-референса
+и измеряет ECAPA и WER русской озвучки. По умолчанию выбираются 32 реплики.
+Лимит полного запуска — 30 минут. При остановке отчёт показывает выполненную часть.
+
 Последняя ячейка сохраняет единую [HTML-таблицу](reports/tts-sidon-comparison.html)
 и [сводку JSON](reports/tts-sidon-summary.json): полные названия моделей, парные
 режимы референса (исходный / Sarulab Sidon v0.1), происхождение выборки, число
