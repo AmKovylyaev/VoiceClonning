@@ -20,24 +20,30 @@ def row(model, *, sidon=False, n=128, wer=.1, wavlm=.5):
                 wer=wer, wavlm=wavlm)
 
 
-def test_auto_selects_complete_supported_model_and_matching_sidon_mode():
+def test_auto_uses_complete_omnivoice_mode_and_ignores_other_models():
     report = {'sample': {'count': 128}, 'rows': [
-        row('higgs', wer=.01), row('qwen', sidon=True, n=127, wer=.02),
-        row('vox', wer=.08), row('omni', sidon=True, wer=.06),
+        row('qwen', sidon=True, wer=.01), row('omni', wer=.08),
+        row('omni', sidon=True, n=127, wer=.02),
     ]}
-    selection = dub_line.select_model(report, 'auto', 'wer', 'auto')
-    assert (selection.model, selection.sidon, selection.score) == ('omni', True, .06)
-    assert dub_line.select_model(report, 'auto', 'wer', 'off').model == 'vox'
+    assert dub_line.select_sidon(report, 'wer', 'auto') == (False, .08)
+    assert dub_line.select_sidon(report, 'wer', 'on') == (True, None)
 
 
-def test_auto_maximizes_similarity_and_never_uses_unpaired_coverage():
+def test_auto_maximizes_similarity_and_never_uses_incomplete_scores():
     report = {'sample': {'count': 128}, 'rows': [
-        row('qwen', wavlm=.31), row('omni', sidon=True, wavlm=.56),
-        dict(row('moss', wavlm=.91), n_wavlm=3),
+        row('omni', wavlm=.31), row('omni', sidon=True, wavlm=.56),
+        dict(row('omni', wavlm=.91), n_wavlm=3),
     ]}
-    assert dub_line.select_model(report, 'auto', 'wavlm', 'auto').model == 'omni'
+    assert dub_line.select_sidon(report, 'wavlm', 'auto') == (True, .56)
     with pytest.raises(ValueError, match='полного покрытия'):
-        dub_line.select_model(dict(report, rows=report['rows'][2:]), 'auto', 'wavlm', 'auto')
+        dub_line.select_sidon(dict(report, rows=report['rows'][2:]), 'wavlm', 'auto')
+
+
+def test_auto_accepts_russian_benchmark_schema():
+    report = {'expected': 12, 'sidon': True, 'rows': [
+        {'key':'omni','synthesized':12,'ecapa':.73,'ecapa_n':12},
+    ]}
+    assert dub_line.select_sidon(report, 'ecapa', 'auto') == (True, .73)
 
 
 def test_wer_and_cer_keep_russian_letters_and_remove_punctuation():
