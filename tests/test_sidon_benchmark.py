@@ -199,3 +199,48 @@ def test_cuda_batch_retry_preserves_order_and_keeps_reduced_size():
     assert recoveries == [(4, 2)]
     assert [clip for _, clips, _, _ in completed for clip in clips] == [f'audio-{i}' for i in range(5)]
     assert [rate for _, _, rate, _ in completed] == [24000] * 3
+
+
+def test_two_gpus_run_reference_modes_together_and_wait_before_next_model(tmp_path):
+    import sys
+
+    helpers = load_helpers()
+    worker = tmp_path / 'worker.py'
+    worker.write_text('''import json, os, sys, time
+from pathlib import Path
+model, _, _, output = sys.argv[1:]
+out = Path(output)
+out.mkdir()
+(out / 'device').write_text(os.environ['CUDA_VISIBLE_DEVICES'])
+if model == 'vox':
+    assert (out.parent / 'qwen' / 'done').exists()
+    assert (out.parent / 'qwen+Sidon' / 'done').exists()
+partner = out.parent / (model if out.name.endswith('+Sidon') else model + '+Sidon')
+for i in range(250):
+    if (partner / 'device').exists():
+        break
+    time.sleep(.01)
+else:
+    raise RuntimeError('Reference modes did not run together')
+assert (partner / 'device').read_text() != (out / 'device').read_text()
+print(json.dumps({'event': 'ready'}), flush=True)
+time.sleep(.04)
+file = out / '0.wav'
+file.write_bytes(b'0' * 64)
+(out / 'done').touch()
+print(json.dumps({'event': 'result', 'id': 0, 'file': str(file)}), flush=True)
+''')
+    for name in ('jobs.json', 'sidon-jobs.json'):
+        (tmp_path / name).write_text('[{"id": 0}]')
+    models = {k: {'name': k} for k in ('qwen', 'vox')}
+    result = helpers['run_tts_comparison'](
+        models, {k: sys.executable for k in models}, {k: 'weights' for k in models},
+        [{'id': 0}], tmp_path, worker, 'run', 0., 30., True, poll_interval=.02,
+        cuda_devices=('GPU-A','GPU-B'),
+    )
+    assert len(result['results']) == 4
+    assert [(row['model'], row['gpu_slot']) for row in result['results']] == [
+        ('qwen', 0), ('qwen+Sidon', 1), ('vox', 0), ('vox+Sidon', 1),
+    ]
+    assert result['gpu_seconds'] > result['compute']
+    assert len(json.loads((tmp_path / 'inference.json').read_text())) == 4
