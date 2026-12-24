@@ -190,20 +190,7 @@ Python 3.11 или 3.12 и `ffmpeg` в `PATH`. Для синтеза выбра�
 по совокупности метрик сходства голоса и ошибок распознавания в английском и
 русском бенчмарках.
 
-```bash
-python -m venv .venv-dub
-source .venv-dub/bin/activate
-python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchaudio==2.8.0
-python -m pip install omnivoice==0.2.1 transformers==5.8.0 speechbrain==1.1.2 sentencepiece sacremoses soundfile
-python dub_line.py episode.wav --start 00:01:42.300 --end 00:01:48.100 \
-  --device auto --sidon off --output result
-```
-
-Для NVIDIA GPU в первой команде установки PyTorch используйте совместимый
-CUDA wheel, например индекс `https://download.pytorch.org/whl/cu128` при
-подходящем драйвере. `--device auto` использует CUDA при её наличии и CPU в
-остальных случаях. `--device cpu` и `--device cuda` задают устройство явно.
-Первый запуск скачивает веса в кэш Hugging Face и на CPU может занять несколько минут.
+[Установка и локальная проверка на CPU](notebooks/README.md#запуск-на-cpu)
 
 Готовый фрагмент длиной до 30 секунд можно передать без таймкодов.
 `--reference voice.wav` задаёт отдельный англоязычный образец того же голоса,
